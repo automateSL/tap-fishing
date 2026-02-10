@@ -4,23 +4,266 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tap Fishing</title>
   <style>
-    body { margin:0; font-family:sans-serif; background:#1e90ff; color:#fff; display:flex; justify-content:center; align-items:center; height:100vh; text-align:center; }
-    button { font-size:24px; padding:18px 22px; border-radius:12px; border:0; }
+    body {
+      margin: 0;
+      font-family: system-ui, sans-serif;
+      background: linear-gradient(#1e90ff, #0b3d91);
+      color: #fff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      text-align: center;
+      padding: 16px;
+    }
+    .card {
+      width: min(520px, 100%);
+      background: rgba(0,0,0,0.25);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    }
+    h1 { margin: 8px 0 12px; }
+    .row { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+    .stat {
+      background: rgba(255,255,255,0.12);
+      padding: 10px 12px;
+      border-radius: 12px;
+      min-width: 120px;
+    }
+    button {
+      font-size: 20px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      border: 0;
+      cursor: pointer;
+      background: #ffd54a;
+      color: #000;
+      font-weight: 700;
+      width: 100%;
+      max-width: 320px;
+    }
+    button:active { transform: scale(0.98); }
+    .small {
+      font-size: 13px;
+      opacity: 0.85;
+      margin-top: 8px;
+    }
+    .log {
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 12px;
+      background: rgba(0,0,0,0.25);
+      min-height: 70px;
+      text-align: left;
+      font-size: 14px;
+      line-height: 1.35;
+      overflow: auto;
+      max-height: 140px;
+    }
+    .shop {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.10);
+      text-align: left;
+    }
+    .shop button {
+      font-size: 16px;
+      padding: 10px 12px;
+      max-width: none;
+      width: auto;
+    }
+    .badge {
+      display:inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.18);
+      margin-left: 6px;
+      font-size: 12px;
+    }
   </style>
 </head>
 <body>
-  <div>
+  <div class="card">
     <h1>🎣 Tap Fishing</h1>
-    <p>Fish caught: <span id="score">0</span></p>
-    <button onclick="catchFish()">Catch Fish</button>
+
+    <div class="row">
+      <div class="stat">🐟 Fish: <b id="fish">0</b></div>
+      <div class="stat">💰 Coins: <b id="coins">0</b></div>
+      <div class="stat">⭐ Level: <b id="level">1</b></div>
+      <div class="stat">⚡ Streak: <b id="streak">0</b></div>
+    </div>
+
+    <div style="margin-top:12px;">
+      <button onclick="catchFish()">Catch Fish</button>
+      <div class="small">
+        Catch quickly to build streak (extra coins). Upgrade your rod to get rarer fish.
+      </div>
+    </div>
+
+    <div class="shop">
+      <div><b>🛒 Shop</b></div>
+      <div style="margin-top:8px;">
+        Rod tier: <b id="rodTier">1</b>
+        <span class="badge" id="rodName">Basic</span>
+      </div>
+      <div style="margin-top:8px;" class="row" >
+        <button onclick="buyUpgrade()">Upgrade Rod (cost: <span id="upgradeCost">50</span> coins)</button>
+        <button onclick="resetGame()" style="background:#ff6b6b;color:#000;">Reset</button>
+      </div>
+      <div class="small">
+        Higher tier increases chances for rare fish.
+      </div>
+    </div>
+
+    <div class="log" id="log"></div>
   </div>
 
-  <script>
-    let score = 0;
-    function catchFish() {
-      score++;
-      document.getElementById("score").textContent = score;
+<script>
+  // ---------- Save/Load ----------
+  const SAVE_KEY = "tapFishingSave_v1";
+
+  let state = {
+    fish: 0,
+    coins: 0,
+    xp: 0,
+    level: 1,
+    rodTier: 1,
+    streak: 0,
+    lastCatchTs: 0
+  };
+
+  function save() {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+  }
+  function load() {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      try { state = { ...state, ...JSON.parse(raw) }; } catch {}
     }
-  </script>
+  }
+
+  // ---------- Game Logic ----------
+  function xpNeeded(level) {
+    // gentle curve
+    return 20 + Math.floor((level - 1) * 12);
+  }
+
+  function rodInfo(tier) {
+    const names = ["Basic", "Oak", "Carbon", "Pro", "Legend"];
+    return names[Math.min(tier-1, names.length-1)];
+  }
+
+  function upgradeCost(tier) {
+    return 50 + (tier - 1) * 90; // 50, 140, 230, 320...
+  }
+
+  function rollFish(rodTier) {
+    // Base rarity chances, slightly improved by rod tier
+    // common, rare, epic, legendary
+    const bonus = Math.min((rodTier - 1) * 0.03, 0.12); // up to +12% better rarity
+    let r = Math.random();
+
+    // shift probability away from common toward rare/epic/legendary
+    const common = 0.75 - bonus;
+    const rare = 0.18 + bonus * 0.7;
+    const epic = 0.06 + bonus * 0.25;
+    const legendary = 0.01 + bonus * 0.05;
+
+    if (r < common) return { name: "Common Fish", emoji:"🐟", coins: 1, xp: 1, rarity:"Common" };
+    r -= common;
+    if (r < rare) return { name: "Rare Fish", emoji:"🐠", coins: 4, xp: 3, rarity:"Rare" };
+    r -= rare;
+    if (r < epic) return { name: "Epic Fish", emoji:"🐡", coins: 10, xp: 7, rarity:"Epic" };
+    return { name: "Legendary Fish", emoji:"🦈", coins: 25, xp: 15, rarity:"Legendary" };
+  }
+
+  function streakMultiplier() {
+    // 0..5 streak gives 1.0..2.0
+    return 1 + Math.min(state.streak, 5) * 0.2;
+  }
+
+  function updateStreak() {
+    const now = Date.now();
+    if (state.lastCatchTs && (now - state.lastCatchTs) <= 4000) {
+      state.streak += 1;
+    } else {
+      state.streak = 0;
+    }
+    state.lastCatchTs = now;
+  }
+
+  function catchFish() {
+    updateStreak();
+    const fish = rollFish(state.rodTier);
+    const mult = streakMultiplier();
+
+    const gainedCoins = Math.floor(fish.coins * mult);
+    const gainedXp = fish.xp;
+
+    state.fish += 1;
+    state.coins += gainedCoins;
+    state.xp += gainedXp;
+
+    // level up
+    while (state.xp >= xpNeeded(state.level)) {
+      state.xp -= xpNeeded(state.level);
+      state.level += 1;
+      logLine(`⭐ Level up! You are now level ${state.level}.`);
+    }
+
+    logLine(`${fish.emoji} ${fish.rarity}: ${fish.name} (+${gainedCoins} coins, +${gainedXp} XP)  ⚡x${mult.toFixed(1)}`);
+
+    render();
+    save();
+  }
+
+  function buyUpgrade() {
+    const cost = upgradeCost(state.rodTier);
+    if (state.coins < cost) {
+      logLine(`❌ Not enough coins. Need ${cost}.`);
+      render();
+      return;
+    }
+    state.coins -= cost;
+    state.rodTier += 1;
+    logLine(`✅ Rod upgraded to Tier ${state.rodTier} (${rodInfo(state.rodTier)}).`);
+    render();
+    save();
+  }
+
+  function resetGame() {
+    if (!confirm("Reset all progress?")) return;
+    localStorage.removeItem(SAVE_KEY);
+    state = { fish:0, coins:0, xp:0, level:1, rodTier:1, streak:0, lastCatchTs:0 };
+    logLine("🔄 Game reset.");
+    render();
+    save();
+  }
+
+  // ---------- UI ----------
+  function logLine(text) {
+    const el = document.getElementById("log");
+    const time = new Date().toLocaleTimeString();
+    el.innerHTML = `<div>[${time}] ${text}</div>` + el.innerHTML;
+  }
+
+  function render() {
+    document.getElementById("fish").textContent = state.fish;
+    document.getElementById("coins").textContent = state.coins;
+    document.getElementById("level").textContent = state.level;
+    document.getElementById("streak").textContent = state.streak;
+    document.getElementById("rodTier").textContent = state.rodTier;
+    document.getElementById("rodName").textContent = rodInfo(state.rodTier);
+    document.getElementById("upgradeCost").textContent = upgradeCost(state.rodTier);
+  }
+
+  // init
+  load();
+  render();
+  logLine("Ready. Catch your first fish!");
+</script>
 </body>
 </html>
