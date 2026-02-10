@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tap Fishing</title>
+  <style>
+    body { margin:0; font-family:sans-serif; background:#1e90ff; color:#fff; display:flex; justify-content:center; align-items:center; height:100vh; text-align:center; }
+    button { font-size:24px; padding:18px 22px; border-radius:12px; border:0; }
+  </style>
+</head>
+<body>
+  <div>
+    <h1>🎣 Tap Fishing</h1>
+    <p>Fish caught: <span id="score">0</span></p>
+    <button onclick="catchFish()">Catch Fish</button>
+  </div>
+
+  <script>
+    let score = 0;
+    function catchFish() {
+      score++;
+      document.getElementById("score").textContent = score;
+    }
+  </script>
+</body>
+</html>
